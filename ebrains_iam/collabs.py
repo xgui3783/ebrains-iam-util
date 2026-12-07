@@ -1,11 +1,11 @@
 import requests
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, ClassVar
 import sys
 
 from .users import User
-from .config import wiki_endpoint
-from .common import camel_to_snake
+from .config import wiki_endpoint, idm_endpoint
+from .common import camel_to_snake, decode_jwt, NONE_SENTINEL
 
 TYPE_ROLE = Literal["administrator", "editor", "viewer"]
 possible_roles = (
@@ -20,15 +20,19 @@ class Collab:
     name: str
     title: str
     description: str
-    is_public: bool
-    is_member: bool
-    has_drive: bool
-    has_bucket: bool
-    link: str
-    create_date: int
-    drive_repository_id: str
-    nb_like: int
-    owner: str
+
+    id: str = NONE_SENTINEL
+    is_public: bool = NONE_SENTINEL
+    is_member: bool = NONE_SENTINEL
+    has_drive: bool = NONE_SENTINEL
+    has_bucket: bool = NONE_SENTINEL
+    link: str = NONE_SENTINEL
+    create_date: int = NONE_SENTINEL
+    drive_repository_id: str = NONE_SENTINEL
+    nb_like: int = NONE_SENTINEL
+    owner: str = NONE_SENTINEL
+
+    _session: ClassVar[requests.Session] = requests.Session()
 
     @classmethod
     def from_json(cls, json_obj: dict):
@@ -40,8 +44,10 @@ class Collab:
 
     def list_teams(self, role: TYPE_ROLE, *, token: str):
         assert role in possible_roles, f"{role=!r} must be in {possible_roles}"
-        resp = requests.get(
-            f"{self.base_url}/team/{role}", headers={"Authorization": f"bearer {token}"}
+
+        resp = self._session.get(
+            f"{idm_endpoint}/teams/{self.name}/{role}",
+            headers={"Authorization": f"bearer {token}"},
         )
         resp.raise_for_status()
         users = resp.json().get("users", [])
@@ -67,10 +73,11 @@ class Collab:
         if is_service_account:
             username = f"service-account-{username}"
 
-        resp = requests.put(
-            f"{self.base_url}/team/{role}/users/{username}",
+        resp = self._session.put(
+            f"{idm_endpoint}/teams/{self.name}/{role}/users/{username}",
             headers={"Authorization": f"bearer {token}"},
         )
+
         resp.raise_for_status()
         print(
             f"Adding user {username} to collab {self.name} as role {role} successful!",
@@ -97,8 +104,8 @@ class Collab:
         if is_service_account:
             username = f"service-account-{username}"
 
-        resp = requests.delete(
-            f"{self.base_url}/team/{role}/users/{username}",
+        resp = self._session.delete(
+            f"{idm_endpoint}/teams/{self.name}/{role}/users/{username}",
             headers={"Authorization": f"bearer {token}"},
         )
         resp.raise_for_status()
@@ -110,7 +117,7 @@ class Collab:
 
 def get_collab(collab_id: str, *, token: str):
     resp = requests.get(
-        f"{wiki_endpoint}/rest/v1/collabs/{collab_id}",
+        f"{idm_endpoint}/teams/{collab_id}",
         headers={"Authorization": f"bearer {token}"},
     )
     resp.raise_for_status()
@@ -118,16 +125,17 @@ def get_collab(collab_id: str, *, token: str):
 
 
 def finditer_collab(*, token: str):
-    limit = 50
-    offset = 0
-    while True:
-        resp = requests.get(
-            f"{wiki_endpoint}/rest/v1/collabs?limit={limit}&offset={offset}",
-            headers={"Authorization": f"bearer {token}"},
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        if (len(data)) == 0:
-            break
-        yield from [Collab.from_json(datum) for datum in data]
-        offset += limit
+    _, body = decode_jwt(token)
+
+    username = body.get("preferred_username")
+    if not username:
+        raise RuntimeError(f"username not defined in the token")
+
+    resp = requests.get(
+        f"{idm_endpoint}/teams",
+        params={"username": username},
+        headers={"Authorization": f"bearer {token}"},
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    yield from [Collab.from_json(datum) for datum in data]

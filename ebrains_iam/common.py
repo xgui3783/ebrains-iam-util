@@ -11,3 +11,5 @@ def decode_jwt(jwt_token: str):
         json.loads(b64decode(v.encode("utf-8") + b"====").decode("utf-8"))
         for v in [_header, body]
     )
+
+NONE_SENTINEL = object()

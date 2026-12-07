@@ -11,3 +11,5 @@ cc_flow_client_id=os.getenv("EBRAINS_CCFLOW_CLIENT_ID")
 cc_flow_client_secret=os.getenv("EBRAINS_CCFLOW_CLIENT_SECRET")
 
 wiki_endpoint = os.getenv("EBRAINS_WIKI_ENDPOINT", "https://wiki.ebrains.eu")
+
+idm_endpoint = os.getenv("EBRAINS_IDM_ENDPOINT", "https://idm.ebrains.eu")
